@@ -1,88 +1,91 @@
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@300;400;500&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --font-serif: "Cormorant Garamond", Georgia, serif;
-  --font-sans: "Inter", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
-  
-  --color-luxury-white: #FAFAF8;
-  --color-luxury-cream: #F5F0E8;
-  --color-luxury-sage: #C8D5C0;
-  --color-luxury-stone: #E8E2D9;
-  --color-luxury-charcoal: #2C2C2C;
-  --color-luxury-gold: #D4AF37;
+  --font-display: "Antonio", sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --color-espresso: #14090c;
+  --color-cocoa: #201115;
+  --color-wine-border: #362026;
+  --color-ivory: #f5f0d6;
+  --color-ivory-muted: #d7cfbe;
+  --color-blush: #eba294;
+  --color-blush-deep: #d98676;
+  --color-ink: #1a0c10;
+  --color-ink-muted: #5a3c42;
 }
 
-html {
-  scroll-behavior: smooth;
-  font-family: var(--font-sans);
-  background-color: var(--color-luxury-white);
-  color: var(--color-luxury-charcoal);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
+@layer base {
+  html {
+    background-color: var(--color-espresso);
+    color: var(--color-ivory);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
 
-/* Base custom interactive cursor suppression */
-@media (min-width: 1024px) {
   body {
-    cursor: none;
-  }
-  a, button, select, input, textarea, [role="button"], .editable-hotspot {
-    cursor: none;
+    overflow-x: hidden;
+    background-color: var(--color-espresso);
+    color: var(--color-ivory);
   }
 }
 
-/* Custom interactive grain overlay */
+.font-display {
+  font-family: var(--font-display);
+}
+
 .grain-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  content: "";
-  opacity: 0.045;
   pointer-events: none;
-  z-index: 9999;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 250 250' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+  background-image: radial-gradient(rgba(245, 240, 214, 0.04) 1px, transparent 0);
+  background-size: 24px 24px;
 }
 
-/* Custom scrollbar styling for clean editorial design */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+@keyframes editorial-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
 }
 
-::-webkit-scrollbar-track {
-  background: var(--color-luxury-white);
+.animate-editorial-marquee {
+  display: flex;
+  width: max-content;
+  animation: editorial-marquee 28s linear infinite;
 }
 
-::-webkit-scrollbar-thumb {
-  background: var(--color-luxury-stone);
-  border-radius: 3px;
+.animate-editorial-marquee:hover {
+  animation-play-state: paused;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: var(--color-luxury-sage);
+@keyframes seal-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-/* Golden touch for admin outline editing */
-.admin-editable-active {
-  position: relative;
-  outline: 1px dashed var(--color-luxury-gold) !important;
-  outline-offset: 4px;
-  transition: all 0.3s ease;
+.animate-seal-spin {
+  animation: seal-spin 24s linear infinite;
 }
 
-.admin-editable-active::after {
-  content: "✏️";
-  position: absolute;
-  top: -12px;
-  right: -12px;
-  font-size: 10px;
-  background: var(--color-luxury-gold);
-  color: white;
-  padding: 2px;
-  border-radius: 50%;
-  box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-editorial-marquee,
+  .animate-seal-spin {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }

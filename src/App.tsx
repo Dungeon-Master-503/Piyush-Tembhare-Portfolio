@@ -3,436 +3,444 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect, useRef } from "react";
-import { motion, AnimatePresence } from "motion/react";
-import { Sparkles, Trash2, LogOut, ArrowUp, Menu, X, ArrowUpRight, Lock } from "lucide-react";
+import { useEffect, useState } from "react";
+import { onAuthStateChanged, User } from "firebase/auth";
 import { doc, onSnapshot, setDoc } from "firebase/firestore";
-
-import CustomCursor from "./components/CustomCursor";
-import AdminModal from "./components/AdminModal";
+import { Lock, Menu, X } from "lucide-react";
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  isAuthorizedAdmin,
+  OperationType,
+} from "./firebase";
+import {
+  initialPortfolioData,
+  LEGACY_PROJECT_IDS,
+  LEGACY_PROJECT_NAMES,
+} from "./data";
+import { PortfolioData, Project } from "./types";
+import { safeExternalUrl } from "./utils/url";
 import HeroSection from "./components/HeroSection";
+import MarqueeDivider from "./components/MarqueeDivider";
+import ProjectsSection from "./components/ProjectsSection";
 import AboutSection from "./components/AboutSection";
 import SkillsSection from "./components/SkillsSection";
-import ProjectsSection from "./components/ProjectsSection";
 import ContactSection from "./components/ContactSection";
+import AdminModal from "./components/AdminModal";
 
-import { PortfolioData, Project } from "./types";
-import { initialPortfolioData } from "./data";
-import { db, handleFirestoreError, OperationType } from "./firebase";
+const NAV_LINKS = [
+  { label: "Projects", href: "#projects" },
+  { label: "About", href: "#about" },
+  { label: "Skills", href: "#skills" },
+  { label: "Contact", href: "#contact" },
+];
 
-// Resolve generated master assets using static Vite asset resolution
-const mountainMistImg = new URL("./assets/images/mountain_mist_1780325086245.png", import.meta.url).href;
-const profilePortraitImg = new URL("./assets/images/profile_portrait_1780325107018.png", import.meta.url).href;
-const portraitBwImg = new URL("./assets/images/piyush_portrait_bw_1780407660201.png", import.meta.url).href;
-const portraitRedImg = new URL("./assets/images/piyush_portrait_red_1780407681641.png", import.meta.url).href;
+function asString(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+}
+
+function normalizeProject(raw: unknown, index: number): Project | null {
+  if (!raw || typeof raw !== "object") return null;
+  const p = raw as Record<string, unknown>;
+
+  const name = asString(p.name, asString(p.title)).trim();
+  const id = asString(p.id, `proj-${index}`).trim();
+
+  if (
+    LEGACY_PROJECT_IDS.has(id.toLowerCase()) ||
+    LEGACY_PROJECT_NAMES.has(name.toLowerCase())
+  ) {
+    return null;
+  }
+
+  if (!name) return null;
+
+  const link = asString(p.link, asString(p.url, asString(p.liveUrl, asString(p.href)))).trim();
+  const description = asString(p.description, asString(p.summary)).trim();
+  const category = asString(p.category, "Web Application").trim() || "Web Application";
+  const year = asString(p.year, "2026").trim() || "2026";
+  const highlights = asStringArray(p.highlights ?? p.features);
+  const technologies = asStringArray(p.technologies ?? p.techStack ?? p.tags);
+
+  return {
+    id: id || `proj-${index}`,
+    name,
+    category,
+    description,
+    highlights,
+    technologies: technologies.length > 0 ? technologies : ["Web"],
+    link,
+    year,
+    featured: typeof p.featured === "boolean" ? p.featured : index === 0,
+  };
+}
+
+function normalizePortfolio(raw: Record<string, unknown>): PortfolioData {
+  const incomingProjects = Array.isArray(raw.projects) ? raw.projects : [];
+  const normalizedProjects = incomingProjects
+    .map((proj, idx) => normalizeProject(proj, idx))
+    .filter((proj): proj is Project => proj !== null);
+
+  if (raw.schemaVersion !== 2) {
+    return {
+      ...initialPortfolioData,
+      projects:
+        normalizedProjects.length > 0
+          ? normalizedProjects
+          : initialPortfolioData.projects,
+    };
+  }
+
+  const education = Array.isArray(raw.education)
+    ? raw.education
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+        .map((item, idx) => ({
+          id: asString(item.id, `edu-${idx}`),
+          degree: asString(item.degree),
+          institution: asString(item.institution),
+          period: asString(item.period),
+        }))
+        .filter((item) => item.degree.trim().length > 0)
+    : [];
+
+  const experience = Array.isArray(raw.experience)
+    ? raw.experience
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+        .map((item, idx) => ({
+          id: asString(item.id, `exp-${idx}`),
+          role: asString(item.role),
+          company: asString(item.company),
+          companyType: asString(item.companyType),
+          highlights: asStringArray(item.highlights),
+        }))
+        .filter((item) => item.role.trim().length > 0)
+    : [];
+
+  const technicalSkills = Array.isArray(raw.technicalSkills)
+    ? raw.technicalSkills
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+        .map((item, idx) => ({
+          id: asString(item.id, `skill-${idx}`),
+          category: asString(item.category),
+          items: asStringArray(item.items),
+          description: asString(item.description),
+        }))
+        .filter((item) => item.category.trim().length > 0)
+    : [];
+
+  const certifications = Array.isArray(raw.certifications)
+    ? raw.certifications
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+        .map((item, idx) => ({
+          id: asString(item.id, `cert-${idx}`),
+          title: asString(item.title),
+          issuer: asString(item.issuer),
+          status: asString(item.status),
+        }))
+        .filter((item) => item.title.trim().length > 0)
+    : [];
+
+  const softSkills = asStringArray(raw.softSkills);
+  const languages = asStringArray(raw.languages);
+
+  return {
+    ...initialPortfolioData,
+    name: asString(raw.name, initialPortfolioData.name) || initialPortfolioData.name,
+    title: asString(raw.title, initialPortfolioData.title) || initialPortfolioData.title,
+    location: asString(raw.location, initialPortfolioData.location) || initialPortfolioData.location,
+    phone: asString(raw.phone, initialPortfolioData.phone) || initialPortfolioData.phone,
+    email: asString(raw.email, initialPortfolioData.email) || initialPortfolioData.email,
+    linkedin: asString(raw.linkedin, initialPortfolioData.linkedin) || initialPortfolioData.linkedin,
+    portfolioUrl: asString(raw.portfolioUrl, initialPortfolioData.portfolioUrl) || initialPortfolioData.portfolioUrl,
+    summary: asString(raw.summary, initialPortfolioData.summary) || initialPortfolioData.summary,
+    projects:
+      normalizedProjects.length > 0
+        ? normalizedProjects
+        : initialPortfolioData.projects,
+    education: education.length > 0 ? education : initialPortfolioData.education,
+    experience: experience.length > 0 ? experience : initialPortfolioData.experience,
+    technicalSkills:
+      technicalSkills.length > 0 ? technicalSkills : initialPortfolioData.technicalSkills,
+    certifications:
+      certifications.length > 0 ? certifications : initialPortfolioData.certifications,
+    softSkills: softSkills.length > 0 ? softSkills : initialPortfolioData.softSkills,
+    languages: languages.length > 0 ? languages : initialPortfolioData.languages,
+  };
+}
 
 export default function App() {
-  const [portfolio, setPortfolio] = useState<PortfolioData>(initialPortfolioData);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [data, setData] = useState<PortfolioData>(initialPortfolioData);
+  const [user, setUser] = useState<User | null>(null);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  const [isAdmin, setIsAdmin] = useState<boolean>(() => {
-    return sessionStorage.getItem("piyush_admin_auth") === "authenticated";
-  });
-  const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
-  const [scrollHeight, setScrollHeight] = useState(0);
-  const [showScrollTop, setShowScrollTop] = useState(false);
+  const isAdmin = isAuthorizedAdmin(user?.email, user?.emailVerified);
 
-  // Real-time Firestore document snapshot subscription
   useEffect(() => {
-    const docRef = doc(db, "portfolio", "data");
-    const unsubscribe = onSnapshot(
-      docRef,
-      (docSnap) => {
-        if (docSnap.exists()) {
-          const data = docSnap.data() as PortfolioData;
-
-          // Clean out any preloaded legacy mock design items
-          const originalLength = data.projects?.length || 0;
-          if (data.projects && Array.isArray(data.projects)) {
-            data.projects = data.projects.filter((p: any) =>
-              p.id !== "proj-1" &&
-              p.id !== "proj-2" &&
-              p.id !== "proj-3" &&
-              p.id !== "proj-swiss-modern" &&
-              p.id !== "proj-sovereign-ai" &&
-              p.id !== "proj-sabi-hearth" &&
-              p.name !== "Alpine Design Agency" &&
-              p.name !== "Zenith Python AI Playpen" &&
-              p.name !== "Sabi Artisan Marketplace" &&
-              p.name !== "Aetheris — Swiss Modern Architecture Lab" &&
-              p.name !== "Sovereign AI — LLM Playpen & Pipeline Planner" &&
-              p.name !== "Sabi Hearth — Japanese Ceramic Gallery"
-            );
-          }
-
-          // Safe repopulate if list gets completely cleared out
-          let needsSyncBack = originalLength !== (data.projects?.length || 0);
-          if (!data.projects || data.projects.length === 0) {
-            data.projects = initialPortfolioData.projects;
-            if (data.stats) {
-              data.stats.projectsDone = initialPortfolioData.projects.length;
-            }
-            needsSyncBack = true;
-          }
-
-          const mergedPortfolio = {
-            ...initialPortfolioData,
-            ...data,
-          };
-
-          setPortfolio(mergedPortfolio);
-
-          // If we had legacy files cleaned, save the clean version permanently back to Firestore.
-          if (needsSyncBack) {
-            setDoc(docRef, mergedPortfolio)
-              .then(() => {
-                console.log("Cloud Firestore synchronized with clean updated portfolio projects.");
-              })
-              .catch((err) => {
-                console.error("Error back-syncing cleaned portfolio projects:", err);
-              });
-          }
-        } else {
-          // Document does not exist in Cloud database yet; seed it once automatically!
-          setDoc(docRef, initialPortfolioData)
-            .then(() => {
-              console.log("Cloud Firestore bootstrapped with initial portfolio profile.");
-            })
-            .catch((err) => {
-              handleFirestoreError(err, OperationType.WRITE, "portfolio/data");
-            });
-        }
-        setIsLoading(false);
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.GET, "portfolio/data");
-        setIsLoading(false);
-      }
-    );
-
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+    });
     return () => unsubscribe();
   }, []);
 
-  // Set the dynamic luxury SEO page title
   useEffect(() => {
-    document.title = `${portfolio.userName} — Frontend Developer & Freelancer`;
-  }, [portfolio.userName]);
-
-  // Monitor Scroll Progress & Top visibility triggers
-  useEffect(() => {
-    const handleScroll = () => {
-      // 1. Progress line computation
-      const totalHeight = document.documentElement.scrollHeight - window.innerHeight;
-      if (totalHeight > 0) {
-        setScrollHeight((window.scrollY / totalHeight) * 100);
+    const portfolioRef = doc(db, "portfolio", "data");
+    const unsubscribe = onSnapshot(
+      portfolioRef,
+      (snapshot) => {
+        if (!snapshot.exists()) {
+          setData(initialPortfolioData);
+          return;
+        }
+        const raw = snapshot.data() as Record<string, unknown>;
+        setData(normalizePortfolio(raw));
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.GET, "portfolio/data");
+        } catch {
+          // Structured context already logged; fall back to local defaults
+        }
       }
-
-      // 2. Parallax offsets
-      document.documentElement.style.setProperty("--scroll-offset", `${window.scrollY * 0.3}px`);
-
-      // 3. Back-to-top status
-      if (window.scrollY > 600) {
-        setShowScrollTop(true);
-      } else {
-        setShowScrollTop(false);
-      }
-    };
-
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  // Monitor Hash navigations immediately (/#admin)
-  useEffect(() => {
-    const checkHash = () => {
-      if (window.location.hash === "#admin") {
-        setIsAdminModalOpen(true);
-      }
-    };
-
-    // Initial load check
-    checkHash();
-
-    window.addEventListener("hashchange", checkHash);
-    return () => window.removeEventListener("hashchange", checkHash);
-  }, []);
-
-  // --- COMPONENT HANDLERS FOR ADMINISTRATIVE COMMANDS ---
-  const handleLoginSuccess = () => {
-    setIsAdmin(true);
-    sessionStorage.setItem("piyush_admin_auth", "authenticated");
-    // Clear URL hash to look clean
-    if (window.location.hash === "#admin") {
-      window.location.hash = "";
-    }
-  };
-
-  const handleLogout = () => {
-    setIsAdmin(false);
-    sessionStorage.removeItem("piyush_admin_auth");
-  };
-
-  const syncToFirestore = async (updatedData: PortfolioData) => {
-    try {
-      await setDoc(doc(db, "portfolio", "data"), updatedData);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, "portfolio/data");
-    }
-  };
-
-  const handleUpdateUserName = async (newName: string) => {
-    const updated = {
-      ...portfolio,
-      userName: newName,
-    };
-    setPortfolio(updated);
-    await syncToFirestore(updated);
-  };
-
-  const handleUpdateAboutText = async (newText: string) => {
-    const updated = {
-      ...portfolio,
-      aboutText: newText,
-    };
-    setPortfolio(updated);
-    await syncToFirestore(updated);
-  };
-
-  const handleUpdatePortrait = async (newUrl: string) => {
-    const updated = {
-      ...portfolio,
-      portraitImageUrl: newUrl,
-    };
-    setPortfolio(updated);
-    await syncToFirestore(updated);
-  };
-
-  const handleAddSkill = async (newSkill: string) => {
-    if (portfolio.skills.includes(newSkill)) return;
-    const updatedSkills = [...portfolio.skills, newSkill];
-    const updated = {
-      ...portfolio,
-      skills: updatedSkills,
-      stats: {
-        ...portfolio.stats,
-        skillsCount: updatedSkills.length,
-      },
-    };
-    setPortfolio(updated);
-    await syncToFirestore(updated);
-  };
-
-  const handleRemoveSkill = async (skillToRemove: string) => {
-    const filtered = portfolio.skills.filter((s) => s !== skillToRemove);
-    const updated = {
-      ...portfolio,
-      skills: filtered,
-      stats: {
-        ...portfolio.stats,
-        skillsCount: Math.max(0, filtered.length),
-      },
-    };
-    setPortfolio(updated);
-    await syncToFirestore(updated);
-  };
-
-  const handleAddProject = async (newProject: Project) => {
-    const updatedProjects = [newProject, ...portfolio.projects];
-    const updated = {
-      ...portfolio,
-      projects: updatedProjects,
-      stats: {
-        ...portfolio.stats,
-        projectsDone: updatedProjects.length,
-      },
-    };
-    setPortfolio(updated);
-    await syncToFirestore(updated);
-  };
-
-  const handleDeleteProject = async (projectId: string) => {
-    const filtered = portfolio.projects.filter((p) => p.id !== projectId);
-    const updated = {
-      ...portfolio,
-      projects: filtered,
-      stats: {
-        ...portfolio.stats,
-        projectsDone: Math.max(0, filtered.length),
-      },
-    };
-    setPortfolio(updated);
-    await syncToFirestore(updated);
-  };
-
-  const scrollToSection = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth" });
-    }
-  };
-
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-[#FAFAF8] flex flex-col items-center justify-center relative select-none">
-        <div className="grain-overlay" />
-        <div className="flex flex-col items-center gap-4 text-center">
-          <div className="h-10 w-10 flex items-center justify-center rounded-full border-2 border-luxury-sage/20 border-t-luxury-sage animate-spin" />
-          <div className="space-y-1">
-            <h1 className="font-serif text-lg tracking-wider text-luxury-charcoal">Studio Gateway Connected</h1>
-            <p className="font-mono text-[9px] uppercase tracking-widest text-[#B5A585] font-bold">
-              Synchronizing Portrait Database...
-            </p>
-          </div>
-        </div>
-      </div>
     );
-  }
+    return () => unsubscribe();
+  }, []);
+
+  const persistUpdate = async (next: PortfolioData) => {
+    if (!isAdmin) return;
+    const previous = data;
+    setSaveError(null);
+    setData(next);
+    try {
+      await setDoc(doc(db, "portfolio", "data"), {
+        schemaVersion: 2,
+        name: next.name,
+        title: next.title,
+        location: next.location,
+        phone: next.phone,
+        email: next.email,
+        linkedin: next.linkedin,
+        portfolioUrl: next.portfolioUrl,
+        summary: next.summary,
+        education: next.education,
+        experience: next.experience,
+        projects: next.projects,
+        technicalSkills: next.technicalSkills,
+        certifications: next.certifications,
+        softSkills: next.softSkills,
+        languages: next.languages,
+      });
+    } catch (error) {
+      setData(previous);
+      setSaveError("Changes could not be saved. Please check your connection and try again.");
+      try {
+        handleFirestoreError(error, OperationType.UPDATE, "portfolio/data");
+      } catch {
+        // Error already logged
+      }
+      throw error;
+    }
+  };
+
+  const handleUpdateName = async (name: string) => {
+    await persistUpdate({ ...data, name });
+  };
+
+  const handleUpdateSummary = async (summary: string) => {
+    await persistUpdate({ ...data, summary });
+  };
+
+  const handleAddProject = async (project: Project) => {
+    await persistUpdate({
+      ...data,
+      projects: [project, ...data.projects],
+    });
+  };
+
+  const handleDeleteProject = async (id: string) => {
+    await persistUpdate({
+      ...data,
+      projects: data.projects.filter((proj) => proj.id !== id),
+    });
+  };
+
+  const linkedinHref = safeExternalUrl(data.linkedin);
+  const portfolioHref = safeExternalUrl(data.portfolioUrl);
 
   return (
-    <div className="relative min-h-screen bg-luxury-white text-luxury-charcoal flex flex-col selection:bg-luxury-sage/40">
-      
-      {/* 3% opacity micro organic texture layer */}
-      <div className="grain-overlay" />
+    <div className="min-h-screen bg-[#14090c] text-[#f5f0d6]">
+      <header className="sticky top-0 z-40 border-b border-[#362026] bg-[#14090c]/95 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-5 sm:px-8">
+          <a
+            href="#top"
+            className="font-display text-xl font-bold tracking-[0.04em] text-[#f5f0d6] uppercase whitespace-nowrap shrink-0 hover:text-[#eba294] transition-colors"
+          >
+            Piyush Tembhare
+          </a>
 
-      {/* Lagging magnetic interactive dots */}
-      <CustomCursor />
+          <nav
+            aria-label="Primary navigation"
+            className="hidden md:flex items-center gap-7 text-sm font-medium text-[#d7cfbe]"
+          >
+            {NAV_LINKS.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                className="transition-colors hover:text-[#eba294] whitespace-nowrap shrink-0"
+              >
+                {link.label}
+              </a>
+            ))}
+          </nav>
 
-      {/* Editorial top thin linear progress bar */}
-      <div
-        className="fixed top-0 left-0 h-[3px] bg-luxury-sage z-[9999] transition-all duration-100"
-        style={{ width: `${scrollHeight}%` }}
-      />
-
-      {/* Floating active header */}
-      <header className="fixed top-0 left-0 inset-x-0 h-20 items-center justify-between px-6 md:px-12 lg:px-24 flex z-50 pointer-events-none max-w-7xl mx-auto">
-        {/* PT Monogram Emblem */}
-        <div 
-          onClick={() => scrollToSection("top")}
-          className="h-10 w-10 flex items-center justify-center rounded-full border border-luxury-stone/60 bg-luxury-white/70 backdrop-blur-md pointer-events-auto cursor-pointer hover:border-luxury-charcoal transition shadow-sm font-serif select-none font-bold"
-        >
-          PT
+          <div className="flex items-center gap-3 shrink-0">
+            <a
+              href="#contact"
+              className="hidden sm:inline-flex min-h-[38px] items-center rounded-md bg-[#f5f0d6] px-4 py-2 text-xs font-semibold text-[#14090c] transition-colors hover:bg-[#eba294] whitespace-nowrap shrink-0"
+            >
+              Get in Touch
+            </a>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={mobileMenuOpen}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-md border border-[#362026] text-[#f5f0d6] md:hidden cursor-pointer"
+            >
+              {mobileMenuOpen ? (
+                <X className="h-5 w-5" />
+              ) : (
+                <Menu className="h-5 w-5" />
+              )}
+            </button>
+          </div>
         </div>
 
-        {/* Minimal logout node inside Admin state */}
-        {isAdmin ? (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="flex items-center gap-3 bg-[#FAFAF8] border border-luxury-gold/50 rounded-full py-1.5 px-4 shadow-md pointer-events-auto"
+        {mobileMenuOpen && (
+          <nav
+            aria-label="Mobile navigation"
+            className="border-t border-[#362026] bg-[#14090c] px-5 py-4 md:hidden"
           >
-            <span className="w-1.5 h-1.5 bg-luxury-gold rounded-full inline-block animate-ping"></span>
-            <span className="font-mono text-[9px] uppercase tracking-widest text-luxury-gold font-semibold">
-              Admin Engaged
-            </span>
-            <button
-              onClick={handleLogout}
-              className="p-1 rounded-full text-luxury-charcoal/60 hover:text-red-500 hover:bg-red-50 transition cursor-pointer"
-              title="Lock credentials panel"
-            >
-              <LogOut size={12} />
-            </button>
-          </motion.div>
-        ) : (
-          <button
-            onClick={() => setIsAdminModalOpen(true)}
-            className="h-10 px-4 flex items-center justify-center gap-2 rounded-full border border-luxury-stone/60 bg-[#FAFAF8]/95 backdrop-blur-md pointer-events-auto cursor-pointer hover:border-luxury-charcoal hover:bg-luxury-white transition shadow-sm font-sans text-[10px] uppercase tracking-widest text-luxury-charcoal"
-            title="Access Piyush's portfolio editing portal"
-            id="admin-portal-trigger"
-          >
-            <Lock size={11} className="text-luxury-gold" />
-            <span>Studio Entry</span>
-          </button>
+            <div className="flex flex-col gap-3">
+              {NAV_LINKS.map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="py-1.5 text-sm font-medium text-[#f5f0d6] hover:text-[#eba294]"
+                >
+                  {link.label}
+                </a>
+              ))}
+            </div>
+          </nav>
         )}
       </header>
 
-      {/* Hero Entrance Block */}
-      <HeroSection
-        userName={portfolio.userName}
-        onUpdateUserName={handleUpdateUserName}
-        isAdmin={isAdmin}
-        onScrollToWork={() => scrollToSection("work")}
-        onScrollToConnect={() => scrollToSection("connect")}
-        backgroundImageUrl={mountainMistImg}
-      />
+      {saveError && (
+        <div
+          role="alert"
+          className="border-b border-red-400/30 bg-red-950/90 px-5 py-3 text-center text-xs font-medium text-red-100"
+        >
+          {saveError}
+          <button
+            type="button"
+            onClick={() => setSaveError(null)}
+            className="ml-3 underline hover:text-white cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
-      {/* About Biography Block */}
-      <AboutSection
-        userName={portfolio.userName}
-        aboutText={portfolio.aboutText}
-        onUpdateAboutText={handleUpdateAboutText}
-        onUpdatePortrait={handleUpdatePortrait}
-        isAdmin={isAdmin}
-        stats={portfolio.stats}
-        portraitImageUrl={portfolio.portraitImageUrl || profilePortraitImg}
-        portraitBwImg={portraitBwImg}
-        portraitRedImg={portraitRedImg}
-        originalPortraitImg={profilePortraitImg}
-      />
+      <main>
+        <HeroSection
+          data={data}
+          isAdmin={isAdmin}
+          onUpdateName={handleUpdateName}
+        />
 
-      {/* Skills Component Block */}
-      <SkillsSection
-        skills={portfolio.skills}
-        onAddSkill={handleAddSkill}
-        onRemoveSkill={handleRemoveSkill}
-        isAdmin={isAdmin}
-      />
+        <MarqueeDivider
+          variant="blush"
+          items={[
+            "Generative AI",
+            "B.Tech AI & ML",
+            "JavaScript",
+            "HTML & CSS",
+            "Video Editing",
+            "Logo Design",
+          ]}
+        />
 
-      {/* Portfolio Projects Grid */}
-      <ProjectsSection
-        projects={portfolio.projects}
-        onAddProject={handleAddProject}
-        onDeleteProject={handleDeleteProject}
-        isAdmin={isAdmin}
-      />
+        <ProjectsSection
+          projects={data.projects}
+          isAdmin={isAdmin}
+          onAddProject={handleAddProject}
+          onDeleteProject={handleDeleteProject}
+        />
 
-      {/* Secure Contact Inquiry Gateway */}
-      <ContactSection />
+        <AboutSection
+          data={data}
+          isAdmin={isAdmin}
+          onUpdateSummary={handleUpdateSummary}
+        />
 
-      {/* Footer Details */}
-      <footer className="bg-luxury-cream/30 border-t border-luxury-stone/30 py-8 text-center relative z-10">
-        <div className="container mx-auto px-6 max-w-7xl flex flex-col md:flex-row items-center justify-between gap-4">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-luxury-charcoal/50">
-            Crafted with precision by {portfolio.userName} © 2026
+        <SkillsSection data={data} />
+
+        <ContactSection data={data} />
+      </main>
+
+      <footer className="border-t border-[#362026] bg-[#14090c] py-8 text-xs text-[#d7cfbe]">
+        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-5 sm:flex-row sm:items-center sm:px-8">
+          <p>
+            © {new Date().getFullYear()} {data.name}. {data.location}.
           </p>
-          <p className="font-serif text-[10px] uppercase tracking-widest text-[#566e4a] self-center">
-            {portfolio.userName} ✦ Freelance Frontend Developer
-          </p>
-          <p className="font-mono text-[9px] text-luxury-charcoal/40 uppercase tracking-widest">
-            Bespoke Digital Experience
-          </p>
+
+          <div className="flex flex-wrap items-center gap-5">
+            {linkedinHref !== "#" && (
+              <a
+                href={linkedinHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-[#eba294] transition-colors"
+              >
+                LinkedIn
+              </a>
+            )}
+            {portfolioHref !== "#" && (
+              <a
+                href={portfolioHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-[#eba294] transition-colors"
+              >
+                Portfolio
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => setAdminOpen(true)}
+              className="inline-flex items-center gap-1.5 text-[#d7cfbe] hover:text-[#eba294] transition-colors cursor-pointer"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              {isAdmin ? "Owner Inbox" : "Owner"}
+            </button>
+          </div>
         </div>
       </footer>
 
-      {/* Back to top dynamic float ring */}
-      <AnimatePresence>
-        {showScrollTop && (
-          <motion.button
-            initial={{ opacity: 0, y: 10, scale: 0.9 }}
-            animate={{ opacity: 0.85, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.9 }}
-            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-            className="fixed bottom-6 left-6 z-40 bg-[#FAFAF8] border border-luxury-stone hover:border-luxury-charcoal text-luxury-charcoal p-3 rounded-full shadow-lg hover:opacity-100 transition duration-300 pointer-events-auto cursor-pointer"
-            title="Return to Altitude"
-          >
-            <ArrowUp size={14} />
-          </motion.button>
-        )}
-      </AnimatePresence>
-
-      {/* Absolute Secret Password Hotspot (bottom-right 40x40px trigger) */}
-      <div
-        onClick={() => setIsAdminModalOpen(true)}
-        className="fixed bottom-0 right-0 h-10 w-10 z-[500] cursor-default bg-transparent opacity-0 select-none editable-hotspot"
-        title="Admin Hotspot"
-      />
-
-      {/* Admin Authorization Portal Modal Overlay */}
       <AdminModal
-        isOpen={isAdminModalOpen}
-        onClose={() => setIsAdminModalOpen(false)}
-        onLoginSuccess={handleLoginSuccess}
+        isOpen={adminOpen}
         isAdmin={isAdmin}
-        onLogout={handleLogout}
+        userEmail={user?.email ?? null}
+        onClose={() => setAdminOpen(false)}
       />
     </div>
   );

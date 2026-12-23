@@ -3,270 +3,275 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from "react";
-import { motion, AnimatePresence } from "motion/react";
-import { Mail, Phone, Github, Linkedin, Instagram, Send, CheckCircle2, Copy, Check } from "lucide-react";
+import { FormEvent, useState } from "react";
+import { collection, doc, setDoc } from "firebase/firestore";
+import { ArrowUpRight, Check, Copy, Mail, MapPin, Phone, Send } from "lucide-react";
+import { db, handleFirestoreError, OperationType } from "../firebase";
+import { PortfolioData } from "../types";
+import { safeExternalUrl } from "../utils/url";
+import RotatingSeal from "./RotatingSeal";
 
-export default function ContactSection() {
+interface ContactSectionProps {
+  data: PortfolioData;
+}
+
+export default function ContactSection({ data }: ContactSectionProps) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isSubmitted, setIsSubmitted] = useState(false);
-  
-  const [isEmailRevealed, setIsEmailRevealed] = useState(false);
-  const [isCopied, setIsCopied] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [status, setStatus] = useState<"idle" | "success" | "error">("idle");
+  const [errorText, setErrorText] = useState("");
+  const [copied, setCopied] = useState(false);
 
-  const secureEmail = "ptembhare746@gmail.com";
+  const linkedinHref = safeExternalUrl(data.linkedin);
+  const portfolioHref = safeExternalUrl(data.portfolioUrl);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleCopyEmail = async () => {
+    try {
+      await navigator.clipboard.writeText(data.email);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !email.trim() || !message.trim()) return;
+    setStatus("idle");
+    setErrorText("");
 
-    setIsSubmitting(true);
-    // Simulate luxury API handshake
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setIsSubmitted(true);
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
+    const trimmedMessage = message.trim();
+
+    if (!trimmedName || !trimmedEmail || !trimmedMessage) {
+      setStatus("error");
+      setErrorText("Please fill in your name, email, and message.");
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setStatus("error");
+      setErrorText("Please enter a valid email address.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const ref = doc(collection(db, "messages"));
+      await setDoc(ref, {
+        id: ref.id,
+        name: trimmedName.slice(0, 120),
+        email: trimmedEmail.slice(0, 160),
+        message: trimmedMessage.slice(0, 3000),
+        createdAt: new Date().toISOString(),
+      });
       setName("");
       setEmail("");
       setMessage("");
-    }, 1200);
-  };
-
-  const handleCopyEmail = () => {
-    navigator.clipboard.writeText(secureEmail);
-    setIsCopied(true);
-    setTimeout(() => setIsCopied(false), 2000);
+      setStatus("success");
+    } catch (error) {
+      setStatus("error");
+      setErrorText(
+        "Your message could not be sent right now. Please try emailing directly."
+      );
+      try {
+        handleFirestoreError(error, OperationType.CREATE, "messages");
+      } catch {
+        // Error already logged with structured context
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <section id="connect" className="py-24 md:py-36 bg-luxury-white relative overflow-hidden">
-      {/* Decorative floral or organic grid in background */}
-      <div className="absolute left-[5%] bottom-[-5%] w-[450px] h-[450px] rounded-full border border-luxury-stone/20 pointer-events-none z-0" />
+    <section id="contact" className="bg-[#eba294] py-20 text-[#1a0c10] sm:py-24">
+      <div className="mx-auto max-w-6xl px-5 sm:px-8">
+        <div className="flex flex-col justify-between gap-8 border-b border-[#1a0c10]/15 pb-12 md:flex-row md:items-end">
+          <div>
+            <p className="text-xs font-semibold text-[#1a0c10]/80">
+              Get in Touch
+            </p>
+            <h2
+              className="mt-2 font-display text-5xl font-bold leading-[0.9] tracking-[-0.01em] text-[#1a0c10] uppercase sm:text-6xl md:text-7xl"
+              style={{ textWrap: "balance" }}
+            >
+              Let&apos;s Build Something Meaningful
+            </h2>
+          </div>
 
-      <div className="container mx-auto px-6 md:px-12 lg:px-24 max-w-7xl relative z-10">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-16 lg:gap-20 items-stretch">
-          
-          {/* Left panel: Info Block */}
-          <div className="lg:col-span-5 flex flex-col justify-between space-y-12">
-            <div className="space-y-6">
-              <span className="font-mono text-xs uppercase tracking-widest text-[#566e4a] bg-luxury-sage/20 border border-luxury-sage/30 px-3 py-1 rounded-full inline-block font-medium">
-                Inquiry Gateway
-              </span>
-              <h2 className="font-serif text-4xl sm:text-5xl md:text-6xl text-luxury-charcoal tracking-wide font-light">
-                Let's build <br />
-                something <span className="italic text-luxury-charcoal/85">extraordinary</span>.
-              </h2>
-              <p className="font-sans text-xs sm:text-sm text-luxury-charcoal/60 leading-relaxed font-light max-w-sm">
-                Have a project idea, seeking a frontend partner, or simply want to chat AI architectures & python scripts? Drop a message.
+          <div className="shrink-0">
+            <RotatingSeal
+              variant="blush"
+              size={104}
+              href="#contact-form"
+              text="SEND A MESSAGE · SAY HELLO · "
+            />
+          </div>
+        </div>
+
+        <div className="mt-12 grid grid-cols-1 gap-10 lg:grid-cols-12">
+          <div className="space-y-8 lg:col-span-5">
+            <p className="text-base leading-relaxed text-[#1a0c10]/85">
+              Open to internships, beginner-friendly collaborations, creative
+              web projects, and opportunities to learn and contribute in
+              Generative AI.
+            </p>
+
+            <div className="space-y-4 text-sm">
+              <div className="flex items-center justify-between gap-3 border-b border-[#1a0c10]/15 pb-4">
+                <a
+                  href={`mailto:${data.email}`}
+                  className="flex min-w-0 items-center gap-3 font-medium text-[#1a0c10] hover:underline"
+                >
+                  <Mail className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{data.email}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={handleCopyEmail}
+                  aria-label="Copy email address"
+                  className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-md border border-[#1a0c10]/25 px-2.5 text-xs font-medium text-[#1a0c10] hover:bg-[#1a0c10] hover:text-[#f5f0d6] transition-colors cursor-pointer"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <a
+                href={`tel:${data.phone.replace(/\s+/g, "")}`}
+                className="flex items-center gap-3 border-b border-[#1a0c10]/15 pb-4 font-medium tabular-nums text-[#1a0c10] hover:underline"
+              >
+                <Phone className="h-4 w-4 shrink-0" />
+                <span>{data.phone}</span>
+              </a>
+
+              <div className="flex items-center gap-3 border-b border-[#1a0c10]/15 pb-4 text-[#1a0c10]">
+                <MapPin className="h-4 w-4 shrink-0" />
+                <span>{data.location}</span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 pt-2 text-sm font-semibold">
+              {linkedinHref !== "#" && (
+                <a
+                  href={linkedinHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 border-b border-[#1a0c10] pb-0.5 text-[#1a0c10] hover:opacity-70"
+                >
+                  LinkedIn
+                  <ArrowUpRight className="h-4 w-4" />
+                </a>
+              )}
+              {portfolioHref !== "#" && (
+                <a
+                  href={portfolioHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 border-b border-[#1a0c10] pb-0.5 text-[#1a0c10] hover:opacity-70"
+                >
+                  Live Portfolio
+                  <ArrowUpRight className="h-4 w-4" />
+                </a>
+              )}
+            </div>
+          </div>
+
+          <form
+            id="contact-form"
+            onSubmit={handleSubmit}
+            className="rounded-2xl border border-[#1a0c10]/15 bg-[#f5f0d6] p-6 sm:p-8 lg:col-span-7"
+          >
+            <h3 className="font-display text-3xl font-bold text-[#1a0c10]">
+              Send a Message
+            </h3>
+            <p className="mt-1 text-sm text-[#5a3c42]">
+              Messages are delivered directly to Piyush&apos;s inbox.
+            </p>
+
+            <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <label className="space-y-1.5 text-xs font-medium text-[#1a0c10]">
+                <span>Your Name</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Enter your name"
+                  className="w-full rounded-md border border-[#1a0c10]/20 bg-white/80 px-3.5 py-2.5 text-sm text-[#1a0c10] placeholder:text-[#5a3c42]/60 focus:border-[#1a0c10] focus:outline-none"
+                />
+              </label>
+
+              <label className="space-y-1.5 text-xs font-medium text-[#1a0c10]">
+                <span>Your Email</span>
+                <input
+                  type="email"
+                  required
+                  maxLength={160}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full rounded-md border border-[#1a0c10]/20 bg-white/80 px-3.5 py-2.5 text-sm text-[#1a0c10] placeholder:text-[#5a3c42]/60 focus:border-[#1a0c10] focus:outline-none"
+                />
+              </label>
+
+              <label className="space-y-1.5 text-xs font-medium text-[#1a0c10] sm:col-span-2">
+                <span>Message</span>
+                <textarea
+                  rows={5}
+                  required
+                  maxLength={3000}
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  placeholder="Tell me about your project, role, or idea..."
+                  className="w-full rounded-md border border-[#1a0c10]/20 bg-white/80 px-3.5 py-2.5 text-sm text-[#1a0c10] placeholder:text-[#5a3c42]/60 focus:border-[#1a0c10] focus:outline-none"
+                />
+              </label>
+            </div>
+
+            {status === "success" && (
+              <p
+                role="status"
+                className="mt-4 rounded-md border border-emerald-700/30 bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900"
+              >
+                Message sent! Thank you for reaching out — I will reply soon.
               </p>
+            )}
+
+            {status === "error" && (
+              <p
+                role="alert"
+                className="mt-4 rounded-md border border-red-700/30 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-900"
+              >
+                {errorText}
+              </p>
+            )}
+
+            <div className="mt-6">
+              <button
+                type="submit"
+                disabled={submitting}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-[#14090c] px-6 py-3 text-sm font-semibold text-[#f5f0d6] transition-colors hover:bg-[#362026] disabled:opacity-50 cursor-pointer"
+              >
+                <Send className="h-4 w-4" />
+                {submitting ? "Sending..." : "Send Message"}
+              </button>
             </div>
-
-            {/* Direct Coordinates with beautiful secure protection */}
-            <div className="space-y-6 pt-6 border-t border-luxury-stone/50">
-              <div className="space-y-4">
-                {/* Secure Email Handler */}
-                <div className="flex items-start gap-4">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-luxury-cream text-luxury-charcoal">
-                    <Mail size={15} />
-                  </div>
-                  <div className="space-y-1">
-                    <p className="font-mono text-[9px] uppercase tracking-widest text-luxury-charcoal/50 font-medium">
-                      Electronic Mail
-                    </p>
-                    
-                    <div className="flex items-center gap-2">
-                      <AnimatePresence mode="wait">
-                        {!isEmailRevealed ? (
-                          <motion.button
-                            key="reveal-btn"
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            onClick={() => setIsEmailRevealed(true)}
-                            className="font-mono text-[10px] uppercase tracking-widest text-[#566e4a] hover:text-[#38492f] underline decoration-dotted underline-offset-4 font-semibold"
-                          >
-                            Reveal Secure Address
-                          </motion.button>
-                        ) : (
-                          <motion.div
-                            key="email-copy"
-                            initial={{ opacity: 0, x: -5 }}
-                            animate={{ opacity: 1, x: 0 }}
-                            exit={{ opacity: 0 }}
-                            className="flex items-center gap-2"
-                          >
-                            <a
-                              href={`mailto:${secureEmail}`}
-                              className="font-sans text-sm font-medium text-luxury-charcoal hover:text-luxury-gold transition"
-                            >
-                              {secureEmail}
-                            </a>
-                            <button
-                              onClick={handleCopyEmail}
-                              className="p-1 rounded hover:bg-luxury-cream text-luxury-charcoal/50 hover:text-luxury-charcoal transition"
-                              title="Copy to Clipboard"
-                            >
-                              {isCopied ? <Check size={12} className="text-luxury-sage" /> : <Copy size={12} />}
-                            </button>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Telephone */}
-                <div className="flex items-start gap-4">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-luxury-cream text-luxury-charcoal">
-                    <Phone size={15} />
-                  </div>
-                  <div className="space-y-1">
-                    <p className="font-mono text-[9px] uppercase tracking-widest text-luxury-charcoal/50 font-medium">
-                      Direct Connection
-                    </p>
-                    <a
-                      href="tel:+919404631699"
-                      className="font-sans text-sm font-medium text-luxury-charcoal hover:text-luxury-gold transition"
-                    >
-                      +91 94046 31699
-                    </a>
-                  </div>
-                </div>
-              </div>
-
-              {/* Social Channels Coordinates */}
-              <div className="space-y-2 pt-6 border-t border-luxury-stone/30">
-                <span className="block font-mono text-[9px] uppercase tracking-widest text-luxury-charcoal/40 font-medium">
-                  Digital Coordinates
-                </span>
-                <div className="flex gap-2">
-                  <a
-                    href="https://github.com"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex h-9 w-9 items-center justify-center rounded-full border border-luxury-stone hover:border-luxury-charcoal text-luxury-charcoal/60 hover:text-luxury-charcoal transition-all duration-300 transform hover:scale-105"
-                  >
-                    <Github size={15} />
-                  </a>
-                  <a
-                    href="https://linkedin.com"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex h-9 w-9 items-center justify-center rounded-full border border-luxury-stone hover:border-luxury-charcoal text-luxury-charcoal/60 hover:text-luxury-charcoal transition-all duration-300 transform hover:scale-105"
-                  >
-                    <Linkedin size={15} />
-                  </a>
-                  <a
-                    href="https://instagram.com"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex h-9 w-9 items-center justify-center rounded-full border border-luxury-stone hover:border-luxury-charcoal text-luxury-charcoal/60 hover:text-luxury-charcoal transition-all duration-300 transform hover:scale-105"
-                  >
-                    <Instagram size={15} />
-                  </a>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Right panel: Contact Form */}
-          <div className="lg:col-span-7">
-            <div className="h-full bg-luxury-cream/25 border border-luxury-stone/70 p-8 md:p-10 rounded-2xl flex flex-col justify-center">
-              
-              <AnimatePresence mode="wait">
-                {!isSubmitted ? (
-                  <motion.form
-                    key="form"
-                    onSubmit={handleSubmit}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="space-y-6"
-                  >
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                      <div className="space-y-1.5">
-                        <label className="block font-mono text-[9px] uppercase tracking-widest text-luxury-charcoal/60 font-semibold">
-                          Your Full Name
-                        </label>
-                        <input
-                          required
-                          type="text"
-                          value={name}
-                          onChange={(e) => setName(e.target.value)}
-                          placeholder="e.g. Liam Sterling"
-                          className="w-full px-4 py-3 bg-[#FAFAF8] border border-luxury-stone rounded-lg text-xs outline-none focus:border-luxury-charcoal transition-all"
-                        />
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <label className="block font-mono text-[9px] uppercase tracking-widest text-luxury-charcoal/60 font-semibold">
-                          Your Electronic Mail
-                        </label>
-                        <input
-                          required
-                          type="email"
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="e.g. user@domain.com"
-                          className="w-full px-4 py-3 bg-[#FAFAF8] border border-luxury-stone rounded-lg text-xs outline-none focus:border-luxury-charcoal transition-all"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <label className="block font-mono text-[9px] uppercase tracking-widest text-luxury-charcoal/60 font-semibold">
-                        Your Detailed Message
-                      </label>
-                      <textarea
-                        required
-                        value={message}
-                        onChange={(e) => setMessage(e.target.value)}
-                        rows={4}
-                        placeholder="Detail your inquiry, conceptual deadlines, or python design guidelines safely..."
-                        className="w-full px-4 py-3 bg-[#FAFAF8] border border-luxury-stone rounded-lg text-xs outline-none focus:border-luxury-charcoal transition-all font-sans leading-relaxed"
-                      />
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={isSubmitting}
-                      className="w-full py-3.5 bg-luxury-charcoal hover:bg-black disabled:bg-luxury-stone text-white text-xs uppercase tracking-widest font-semibold rounded-lg transition-all duration-300 shadow shadow-luxury-charcoal/10 flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed group"
-                    >
-                      <span>{isSubmitting ? "Sychronizing..." : "Transmit Message"}</span>
-                      {!isSubmitting && <Send size={11} className="transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 text-luxury-sage" />}
-                    </button>
-                  </motion.form>
-                ) : (
-                  <motion.div
-                    key="success"
-                    initial={{ opacity: 0, scale: 0.95 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="text-center py-12 space-y-6 flex flex-col items-center justify-center"
-                  >
-                    <div className="flex h-16 w-16 items-center justify-center rounded-full bg-luxury-sage/20 text-[#566e4a] animate-bounce">
-                      <CheckCircle2 size={32} />
-                    </div>
-                    <div className="space-y-2">
-                      <h3 className="font-serif text-3xl tracking-wide">Transmission Received</h3>
-                      <p className="font-sans text-xs text-luxury-charcoal/60 max-w-sm mx-auto leading-relaxed">
-                        Thank you for reaching out. Piyush's portfolio client is active and we will review your parameters shortly.
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => setIsSubmitted(false)}
-                      className="px-5 py-2 border border-luxury-stone/60 text-[10px] uppercase tracking-widest font-mono rounded-lg hover:bg-luxury-cream transition duration-300"
-                    >
-                      Transmit Anthother Message
-                    </button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          </div>
-
+          </form>
         </div>
       </div>
     </section>

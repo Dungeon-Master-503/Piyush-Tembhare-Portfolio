@@ -2,43 +2,83 @@
   "entities": {
     "Project": {
       "title": "Project",
-      "description": "A showcase project in Piyush's portfolio",
+      "description": "A project showcased on the portfolio website.",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "name": { "type": "string" },
-        "description": { "type": "string" },
-        "url": { "type": "string" },
-        "tags": { "type": "array" }
+        "id": { "type": "string", "maxLength": 120 },
+        "name": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "highlights": { "type": "array" },
+        "technologies": { "type": "array" },
+        "link": { "type": "string", "format": "uri", "maxLength": 500 },
+        "year": { "type": "string", "maxLength": 20 },
+        "featured": { "type": "boolean" }
       },
-      "required": ["id", "name", "description", "url"]
+      "required": ["id", "name", "category", "description", "highlights", "technologies", "link", "year"]
     },
     "Portfolio": {
       "title": "Portfolio",
-      "description": "Overall portfolio configuration, assets, biography, skills, and stats",
+      "description": "The single source of truth document storing Piyush Rajendra Tembhare's public portfolio profile and projects.",
       "type": "object",
       "properties": {
-        "userName": { "type": "string" },
-        "aboutText": { "type": "string" },
-        "skills": { "type": "array" },
-        "stats": {
-          "type": "object",
-          "properties": {
-            "projectsDone": { "type": "number" },
-            "skillsCount": { "type": "number" },
-            "yearsLearning": { "type": "number" }
-          }
-        },
-        "portraitImageUrl": { "type": "string" },
-        "projects": { "type": "array" }
+        "schemaVersion": { "type": "number" },
+        "name": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 160 },
+        "location": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "linkedin": { "type": "string", "format": "uri", "maxLength": 300 },
+        "portfolioUrl": { "type": "string", "format": "uri", "maxLength": 300 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "education": { "type": "array" },
+        "experience": { "type": "array" },
+        "projects": { "type": "array" },
+        "technicalSkills": { "type": "array" },
+        "certifications": { "type": "array" },
+        "softSkills": { "type": "array" },
+        "languages": { "type": "array" }
       },
-      "required": ["userName", "aboutText", "skills", "projects", "stats"]
+      "required": [
+        "name",
+        "title",
+        "location",
+        "phone",
+        "email",
+        "linkedin",
+        "portfolioUrl",
+        "summary",
+        "education",
+        "experience",
+        "projects",
+        "technicalSkills",
+        "certifications",
+        "softSkills",
+        "languages"
+      ]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Contact inquiry sent by a portfolio visitor.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 3000 },
+        "createdAt": { "type": "string", "format": "date-time", "maxLength": 64 }
+      },
+      "required": ["id", "name", "email", "message", "createdAt"]
     }
   },
   "firestore": {
     "/portfolio/data": {
-      "schema": "Portfolio",
-      "description": "Global portfolio statistics, skills, biography, and project list"
+      "schema": { "$ref": "#/entities/Portfolio" },
+      "description": "Public portfolio data readable by everyone and editable only by the verified owner account."
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Visitor contact messages submitted publicly and readable or removable only by the verified owner account."
     }
   }
 }

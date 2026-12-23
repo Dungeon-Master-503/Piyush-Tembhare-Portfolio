@@ -6,20 +6,59 @@
 export interface Project {
   id: string;
   name: string;
+  category: string;
   description: string;
-  url: string;
-  tags: string[];
+  highlights: string[];
+  technologies: string[];
+  link: string;
+  year: string;
+  featured?: boolean;
+}
+
+export interface EducationItem {
+  id: string;
+  degree: string;
+  institution: string;
+  period: string;
+}
+
+export interface ExperienceItem {
+  id: string;
+  role: string;
+  company: string;
+  companyType: string;
+  highlights: string[];
+}
+
+export interface CertificationItem {
+  id: string;
+  title: string;
+  issuer: string;
+  status: string;
+}
+
+export interface SkillGroup {
+  id: string;
+  category: string;
+  items: string[];
+  description: string;
 }
 
 export interface PortfolioData {
-  userName: string;
-  aboutText: string;
-  skills: string[];
+  schemaVersion?: number;
+  name: string;
+  title: string;
+  location: string;
+  phone: string;
+  email: string;
+  linkedin: string;
+  portfolioUrl: string;
+  summary: string;
+  education: EducationItem[];
+  experience: ExperienceItem[];
   projects: Project[];
-  stats: {
-    projectsDone: number;
-    skillsCount: number;
-    yearsLearning: number;
-  };
-  portraitImageUrl?: string;
+  technicalSkills: SkillGroup[];
+  certifications: CertificationItem[];
+  softSkills: string[];
+  languages: string[];
 }
